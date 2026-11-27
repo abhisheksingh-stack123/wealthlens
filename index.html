@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WealthLens - see what your mutual funds really hold</title>
+<style>
+:root{--bg:#0b1220;--card:#121c33;--line:#22304f;--text:#e8eefc;--muted:#8fa0c4;--blue:#38bdf8;--teal:#2dd4bf;--red:#f87171;--amber:#fbbf24;--green:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+.app{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:100vh}
+.side{padding:24px 16px;border-right:1px solid var(--line);position:sticky;top:0;height:100vh}
+.logo{font-weight:700;font-size:20px;margin-bottom:28px;letter-spacing:.3px}
+.logo span{color:var(--blue)}
+.tab{display:block;width:100%;text-align:left;background:none;border:0;color:var(--muted);padding:10px 12px;border-radius:10px;font-size:15px;cursor:pointer;margin-bottom:4px}
+.tab.on{background:#16264a;color:var(--text);box-shadow:inset 0 0 0 1px #2a4170}
+main{padding:24px;max-width:1000px;width:100%}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+h1{font-size:22px;margin:0;font-weight:600}
+select{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:14px}
+.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.big{font-size:26px;font-weight:700;margin-top:4px}
+.sub{font-size:13px;color:var(--muted)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 12px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{color:var(--muted);font-weight:500;text-align:left;font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid #1a2745}
+td.n,th.n{text-align:right;white-space:nowrap}
+.bar{height:6px;border-radius:3px;background:#1c2a4d;overflow:hidden;min-width:60px}
+.bar i{display:block;height:100%;background:var(--blue)}
+.leg{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:10px;font-size:12px;color:var(--muted)}
+.leg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.alert{border-color:#7c5a1a;background:#2a2112}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.matrix td,.matrix th{text-align:center}
+.mcell{border-radius:8px;padding:8px 0;font-weight:600}
+.stock{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #1a2745}
+.tag{display:inline-block;background:#16264a;border:1px solid #2a4170;border-radius:8px;padding:2px 8px;font-size:12px;margin:2px 4px 2px 0}
+.note{font-size:12px;color:var(--muted);margin-top:18px}
+.insight{border-color:#1f5f73;background:#0f2530}
+.err{color:var(--red);padding:20px}
+@media(max-width:760px){
+ .app{display:block;padding-bottom:70px}
+ .side{position:fixed;bottom:0;left:0;right:0;top:auto;height:auto;z-index:5;display:flex;gap:4px;padding:8px;border-right:0;border-top:1px solid var(--line);background:#0d1630}
+ .logo{display:none}
+ .tab{text-align:center;margin:0;flex:1;font-size:13px}
+ main{padding:16px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+ <nav class="side" aria-label="Sections">
+  <div class="logo">Wealth<span>Lens</span></div>
+  <button class="tab on" data-t="portfolio">Portfolio</button>
+  <button class="tab" data-t="overlap">Overlap</button>
+  <button class="tab" data-t="risk">Risk</button>
+ </nav>
+ <main>
+  <div class="top"><h1 id="title">Portfolio</h1><label class="sub">Investor <select id="who"></select></label></div>
+  <div id="view"><div class="sub">Loading data from Supabase...</div></div>
+  <p class="note">Demo data: investors are fictional. NAV comes from mfapi.in and is stored in Supabase (latest daily NAV, not real-time). Sector and overlap use each fund's top-10 holdings only (manual snapshot, Nov 2026). Not investment advice.</p>
+ </main>
+</div>
+<script>
+var SB_URL='https://jikumirttsmbrydykoih.supabase.co';
+var SB_KEY='sb_publishable_iuV0qJXq1do-oQoSKr-WoQ_7fuTInnn';
+var SECTOR_COLORS={'Financial':'#38bdf8','Technology':'#a78bfa','Industrials':'#2dd4bf','Energy & Utilities':'#fbbf24','Materials':'#fb923c','Consumer Discretionary':'#f472b6','Consumer Staples':'#4ade80','Healthcare':'#f87171','Others':'#334155'};
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function inr(n){return 'Rs '+Math.round(n).toLocaleString('en-IN')}
+function shortName(n){return n.replace(' - Direct Growth','').replace('Prudential','Pru')}
+
+function portfolioOf(D,invId){
+ var rows=D.investors.filter(function(r){return r.investor_id===invId});
+ var total=rows.reduce(function(a,r){return a+r.amount_invested_inr},0);
+ return rows.map(function(r){var f=D.funds.find(function(x){return x.scheme_code===r.scheme_code});
+  return {code:r.scheme_code,name:f.fund_name,category:f.category,amount:r.amount_invested_inr,weight:r.amount_invested_inr/total}}).sort(function(a,b){return b.amount-a.amount});
+}
+function holdingsOf(D,code){return D.holdings.filter(function(h){return h.scheme_code===code})}
+function sectorAlloc(D,pf){
+ var m={},covered=0;
+ pf.forEach(function(p){holdingsOf(D,p.code).forEach(function(h){var v=p.weight*Number(h.weight_pct);m[h.sector]=(m[h.sector]||0)+v;covered+=v})});
+ var out=Object.keys(m).map(function(k){return {sector:k,pct:m[k]}}).sort(function(a,b){return b.pct-a.pct});
+ out.push({sector:'Others',pct:Math.max(0,100-covered)});
+ return out;
+}
+function overlapOf(D,pf){
+ var sets=pf.map(function(p){var s={};holdingsOf(D,p.code).forEach(function(h){s[h.stock]=Number(h.weight_pct)});return s});
+ var matrix=pf.map(function(_,i){return pf.map(function(_,j){return i===j?null:Object.keys(sets[i]).filter(function(k){return k in sets[j]}).length})});
+ var map={};
+ pf.forEach(function(p,i){Object.keys(sets[i]).forEach(function(k){(map[k]=map[k]||[]).push({fund:p.name,w:sets[i][k]})})});
+ var shared=Object.keys(map).filter(function(k){return map[k].length>=2}).map(function(k){return {stock:k,funds:map[k],n:map[k].length,w:map[k].reduce(function(a,x){return a+x.w},0)}})
+  .sort(function(a,b){return b.n-a.n||b.w-a.w});
+ return {matrix:matrix,shared:shared};
+}
+function riskOf(D,pf){
+ var series=pf.map(function(p){var m={};(D.nav[p.code]||[]).forEach(function(r){m[r.nav_date]=Number(r.nav)});return m});
+ var dates=Object.keys(series[0]||{}).filter(function(d){return series.every(function(s){return d in s})}).sort();
+ var rets=[],idx=[100];
+ for(var i=1;i<dates.length;i++){
+  var r=0,g=0;
+  pf.forEach(function(p,k){var a=series[k][dates[i-1]],b=series[k][dates[i]];r+=p.weight*Math.log(b/a);g+=p.weight*(b/series[k][dates[0]])*100});
+  rets.push(r);idx.push(g);
+ }
+ var mean=rets.reduce(function(a,b){return a+b},0)/(rets.length||1);
+ var varr=rets.reduce(function(a,b){return a+(b-mean)*(b-mean)},0)/Math.max(1,rets.length-1);
+ var vol=Math.sqrt(varr)*Math.sqrt(252);
+ var score=Math.round(Math.min(100,vol/0.25*100));
+ var label=score<35?'Low':score<65?'Moderate':'High';
+ var peak=idx[0],mdd=0;idx.forEach(function(v){if(v>peak)peak=v;var d=(v-peak)/peak;if(d<mdd)mdd=d});
+ return {vol:vol,score:score,label:label,dates:dates.slice(1),idx:idx.slice(1),mdd:mdd,ret:(idx[idx.length-1]/100-1),days:dates.length};
+}
+function labelColor(l){return l==='Low'?'var(--green)':l==='Moderate'?'var(--amber)':'var(--red)'}
+
+function donut(parts){
+ var R=70,C=2*Math.PI*R,off=0,s='<svg viewBox="0 0 200 200" width="190" height="190" role="img" aria-label="Allocation by sector"><g transform="rotate(-90 100 100)">';
+ parts.forEach(function(p){var len=C*p.pct/100;s+='<circle cx="100" cy="100" r="'+R+'" fill="none" stroke="'+(SECTOR_COLORS[p.sector]||'#64748b')+'" stroke-width="28" stroke-dasharray="'+len.toFixed(2)+' '+(C-len).toFixed(2)+'" stroke-dashoffset="'+(-off).toFixed(2)+'"/>';off+=len});
+ return s+'</g></svg>';
+}
+function gauge(score,label){
+ var a=Math.PI*(1-score/100),x=100+80*Math.cos(a),y=100-80*Math.sin(a);
+ return '<svg viewBox="0 0 200 120" width="260" role="img" aria-label="Risk score '+score+' out of 100"><path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="#1c2a4d" stroke-width="16" stroke-linecap="round"/>'+
+ '<path d="M20 100 A80 80 0 0 1 '+x.toFixed(1)+' '+y.toFixed(1)+'" fill="none" stroke="'+(label==='Low'?'#4ade80':label==='Moderate'?'#fbbf24':'#f87171')+'" stroke-width="16" stroke-linecap="round"/>'+
+ '<text x="100" y="92" text-anchor="middle" font-size="34" font-weight="700" fill="#e8eefc">'+score+'</text><text x="100" y="112" text-anchor="middle" font-size="12" fill="#8fa0c4">out of 100</text></svg>';
+}
+function line(dates,vals){
+ var W=560,H=200,P=30,min=Math.min.apply(null,vals),max=Math.max.apply(null,vals),pad=(max-min)*0.1||1;min-=pad;max+=pad;
+ var pts=vals.map(function(v,i){return (P+(W-2*P)*i/(vals.length-1||1)).toFixed(1)+','+(H-P-(H-2*P)*(v-min)/(max-min)).toFixed(1)}).join(' ');
+ var s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img" aria-label="Portfolio value over time, rebased to 100">';
+ for(var g=0;g<4;g++){var yv=min+(max-min)*g/3,yy=H-P-(H-2*P)*g/3;s+='<line x1="'+P+'" x2="'+(W-P)+'" y1="'+yy+'" y2="'+yy+'" stroke="#1c2a4d"/><text x="2" y="'+(yy+4)+'" font-size="10" fill="#8fa0c4">'+Math.round(yv)+'</text>'}
+ s+='<polyline points="'+pts+'" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>';
+ s+='<text x="'+P+'" y="'+(H-6)+'" font-size="10" fill="#8fa0c4">'+dates[0]+'</text><text x="'+(W-P)+'" y="'+(H-6)+'" font-size="10" text-anchor="end" fill="#8fa0c4">'+dates[dates.length-1]+'</text></svg>';
+ return s;
+}
+
+function viewPortfolio(D,pf){
+ var risk=riskOf(D,pf),ov=overlapOf(D,pf),total=pf.reduce(function(a,p){return a+p.amount},0),sec=sectorAlloc(D,pf);
+ var top=ov.shared[0];
+ var h='<div class="grid4">'+
+ '<div class="card"><div class="lbl">Total invested</div><div class="big">'+inr(total)+'</div></div>'+
+ '<div class="card"><div class="lbl">Funds</div><div class="big">'+pf.length+'</div></div>'+
+ '<div class="card"><div class="lbl">Risk score</div><div class="big">'+risk.score+' <span class="chip" style="background:#1c2a4d;color:'+labelColor(risk.label)+'">'+risk.label+'</span></div></div>'+
+ '<div class="card alert"><div class="lbl">Overlap alert</div><div class="big" style="font-size:18px">'+(top?esc(top.stock)+' is held by '+top.n+' of your '+pf.length+' funds':'No shared top-10 stocks')+'</div></div></div>';
+ h+='<div class="two"><div class="card"><h2>Allocation by sector</h2><div style="display:flex;justify-content:center">'+donut(sec)+'</div><div class="leg">'+
+  sec.map(function(s){return '<span><b style="background:'+(SECTOR_COLORS[s.sector]||'#64748b')+'"></b>'+esc(s.sector)+' '+s.pct.toFixed(1)+'%</span>'}).join('')+'</div></div>'+
+ '<div class="card"><h2>Your funds</h2><table><tr><th>Fund</th><th class="n">Amount</th><th class="n">Weight</th></tr>'+
+  pf.map(function(p){return '<tr><td>'+esc(shortName(p.name))+'<div class="sub">'+esc(p.category)+'</div></td><td class="n">'+inr(p.amount)+'</td><td class="n">'+(p.weight*100).toFixed(0)+'%<div class="bar"><i style="width:'+(p.weight*100)+'%"></i></div></td></tr>'}).join('')+'</table></div></div>';
+ return h;
+}
+function viewOverlap(D,pf){
+ var ov=overlapOf(D,pf),max=Math.max.apply(null,[1].concat([].concat.apply([],ov.matrix).filter(function(x){return x!==null})));
+ var h='<div class="card" style="margin-bottom:12px"><h2>How many top-10 stocks do your funds share?</h2><div style="overflow-x:auto"><table class="matrix"><tr><th></th>'+pf.map(function(p){return '<th>'+esc(shortName(p.name).split(' ').slice(0,2).join(' '))+'</th>'}).join('')+'</tr>';
+ pf.forEach(function(p,i){h+='<tr><th style="text-align:left">'+esc(shortName(p.name))+'</th>'+pf.map(function(_,j){var v=ov.matrix[i][j];if(v===null)return '<td><div class="mcell" style="color:#475a85">-</div></td>';var a=v/max;return '<td><div class="mcell" style="background:rgba(56,189,248,'+(0.08+0.55*a).toFixed(2)+')">'+v+'</div></td>'}).join('')+'</tr>'});
+ h+='</table></div></div><div class="card"><h2>Shared stocks</h2>';
+ if(!ov.shared.length)h+='<div class="sub">None of these funds share a top-10 stock.</div>';
+ ov.shared.forEach(function(s){h+='<div class="stock"><div><b>'+esc(s.stock)+'</b><div>'+s.funds.map(function(f){return '<span class="tag">'+esc(shortName(f.fund))+' '+f.w.toFixed(1)+'%</span>'}).join('')+'</div></div><div class="chip" style="background:#16264a;height:fit-content">'+s.n+' funds</div></div>'});
+ return h+'</div>';
+}
+function viewRisk(D,pf){
+ var r=riskOf(D,pf),ov=overlapOf(D,pf),top=ov.shared[0];
+ var txt='Your portfolio moved about '+(r.vol*100).toFixed(1)+'% up or down over a year (annualised volatility), which we score '+r.score+' out of 100: '+r.label.toLowerCase()+' risk.';
+ if(top)txt+=' '+top.stock+' appears in '+top.n+' of your '+pf.length+' funds, so a fall in it would hit several funds at once.';
+ var h='<div class="two"><div class="card" style="text-align:center"><h2>Risk score</h2>'+gauge(r.score,r.label)+'<div><span class="chip" style="background:#1c2a4d;color:'+labelColor(r.label)+'">'+r.label+'</span></div><div class="sub" style="margin-top:8px">Based on '+r.days+' days of NAV data</div></div>'+
+ '<div class="card"><h2>Portfolio value, last 12 months (start = 100)</h2>'+(r.idx.length>1?line(r.dates,r.idx):'<div class="sub">Not enough NAV data</div>')+
+ '<div class="sub">Return '+(r.ret*100).toFixed(1)+'% | Biggest fall '+(r.mdd*100).toFixed(1)+'% | Volatility '+(r.vol*100).toFixed(1)+'%</div></div></div>'+
+ '<div class="card insight"><h2>In plain English</h2><div>'+esc(txt)+'</div></div>';
+ return h;
+}
+
+async function sb(path){var r=await fetch(SB_URL+'/rest/v1/'+path,{headers:{apikey:SB_KEY}});if(!r.ok)throw new Error('Supabase '+r.status);return r.json()}
+async function loadAll(){
+ var res=await Promise.all([sb('funds?select=*'),sb('holdings?select=*'),sb('investors?select=*')]);
+ var D={funds:res[0],holdings:res[1],investors:res[2],nav:{}};
+ var codes=Array.from(new Set(D.investors.map(function(r){return r.scheme_code})));
+ var navs=await Promise.all(codes.map(function(c){return sb('nav?select=nav_date,nav&scheme_code=eq.'+c+'&order=nav_date.asc&limit=1000')}));
+ codes.forEach(function(c,i){D.nav[c]=navs[i]});
+ return D;
+}
+var STATE={tab:'portfolio',who:null,D:null};
+function render(){
+ var D=STATE.D,pf=portfolioOf(D,STATE.who),v=document.getElementById('view');
+ document.getElementById('title').textContent={portfolio:'Portfolio',overlap:'Fund overlap',risk:'Risk'}[STATE.tab];
+ v.innerHTML=STATE.tab==='portfolio'?viewPortfolio(D,pf):STATE.tab==='overlap'?viewOverlap(D,pf):viewRisk(D,pf);
+}
+async function init(){
+ try{
+  STATE.D=await loadAll();
+  var ids=[],names={};STATE.D.investors.forEach(function(r){if(!(r.investor_id in names)){names[r.investor_id]=r.investor_name;ids.push(r.investor_id)}});
+  var sel=document.getElementById('who');sel.innerHTML=ids.map(function(i){return '<option value="'+i+'">'+esc(names[i])+'</option>'}).join('');
+  STATE.who=ids[0];sel.onchange=function(){STATE.who=sel.value;render()};
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(b){b.onclick=function(){STATE.tab=b.dataset.t;Array.prototype.forEach.call(document.querySelectorAll('.tab'),function(x){x.classList.toggle('on',x===b)});render()}});
+  render();
+ }catch(e){document.getElementById('view').innerHTML='<div class="err">Could not load data: '+esc(e.message)+'</div>'}
+}
+if(typeof document!=='undefined')init();
+if(typeof module!=='undefined')module.exports={portfolioOf:portfolioOf,sectorAlloc:sectorAlloc,overlapOf:overlapOf,riskOf:riskOf,viewPortfolio:viewPortfolio,viewOverlap:viewOverlap,viewRisk:viewRisk,loadAll:loadAll};
+</script>
+</body>
+</html>
